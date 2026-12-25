@@ -1259,6 +1259,7 @@ body:not(.mode-paid) .app .facts{ display:block !important; }
         <li><b>Three new words every day</b>: EASY, MEDIUM, HARD. On HARD there is no number, only <b>hot and cold</b>.</li>
         <li>Ten guesses on EASY and MEDIUM, <b>eight</b> on HARD. A first guess is worth <b>1,000</b>, the next 900, and so on. Miss one and the day still goes on.</li>
         <li>A word that is not real, or does not fit, costs you nothing.</li>
+        <li>In free play, stuck on EASY or MEDIUM? <b>Tap one of the words</b> under the gap to try it. It is never the answer.</li>
       </ul>
       <p class="safe">Free play never touches a wallet, never asks for a seed phrase, and never moves a Bot.</p>
       <div class="lnks">
@@ -1383,6 +1384,19 @@ function type(s, ch){ if (!inWord(s)) return { ok:false }; ch=String(ch||'').toL
 function back(s){ if (!inWord(s) || !s.entry.length) return { ok:false }; s.stale=false; s.entry=s.entry.slice(0,-1); return { ok:true }; }
 /* can this letter come next? true while some dictionary word between the walls starts with entry + letter */
 function fits(s, ch){ if (!inWord(s)) return false; const p=(s.stale ? '' : s.entry)+ch, a=placeOf(p), b=placeOf(p+'{'); return Math.max(a, s.lo.at+1) < Math.min(b, s.hi.at); }
+/* IDEAS (25 Dec 2026): 5 of 8 players stayed 30 s and 2 stayed two minutes: they knew what to do and could not THINK of a word. In free play, on EASY and MEDIUM,
+   up to three real words that fit, spread across the gap. Never the answer, never from where the answer is, never on HARD, never in a paid run (noHints).
+   They come from the table's own words, all common and read for children; near the end none fits and the player is on their own. */
+let IDEAS=null, ideasFor=null;
+function ideas(s){
+  if (!inWord(s) || s.noHints || s.level>1) return [];
+  if (!IDEAS || ideasFor!==DICT.list){ ideasFor=DICT.list; IDEAS=[...new Set(BANK.days.join(' ').split(/[ |]+/))].filter(isWord).map(w => ({ w, at:placeOf(w) })).sort((a,b) => a.at-b.at); }
+  const a=answerOf(s), fit=IDEAS.filter(x => x.at>s.lo.at && x.at<s.hi.at && x.w!==a), out=[];
+  for (const q of [0.5, 0.2, 0.8]){ const at=s.lo.at+(s.hi.at-s.lo.at)*q; let best=null; for (const x of fit) if (!out.includes(x) && (!best || Math.abs(x.at-at)<Math.abs(best.at-at))) best=x; if (best) out.push(best); }
+  return out.sort((x,y) => x.at-y.at).map(x => x.w);
+}
+/* tapping an idea types it; the player still presses GUESS */
+function useIdea(s, w){ if (!ideas(s).includes(w)) return { ok:false }; s.entry=w; s.stale=false; s.msgT=0; return { ok:true }; }
 /* judge a guess without spending it */
 function judge(s, w){
   if (!w) return { ok:false, err:'Type a word first' };
@@ -1447,7 +1461,7 @@ if(HEADLESS){
     wordsFile = cands.find(p=>p && fs.existsSync(p)) || null;
     if (wordsFile) loadWords(fs.readFileSync(wordsFile,'utf8'));
   } catch (e) {}
-  module.exports = { CFG, RUN, TRIES, RUN_MS, REVEAL_MS, LEVELS, EPOCH, PRACTICE_BACK, BANK, DICT, wordsFile, dayWords, scoreFor, loadWords, placeOf, isWord,
+  module.exports = { ideas, useIdea, CFG, RUN, TRIES, RUN_MS, REVEAL_MS, LEVELS, EPOCH, PRACTICE_BACK, BANK, DICT, wordsFile, dayWords, scoreFor, loadWords, placeOf, isWord,
     newRun, stepGame, type, back, fits, judge, submitWord, submit, next, answerOf, warmth, dayIndex, practiceDay, shareResult, shareSecrets };
 }
 
@@ -1459,7 +1473,7 @@ if(!HEADLESS){
   const SS=2; cv.width=RUN.w*SS; cv.height=RUN.h*SS; ctx.setTransform(SS,0,0,SS,0,0);
   const reduce=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   /* EVERY fresh run is dealt from today's seed (the seed layer is in <head>) */
-  function freshRun(){ try{ if(window.FB_SEED) window.FB_SEED.reseed(); }catch(e){} return newRun(); }
+  function freshRun(){ try{ if(window.FB_SEED) window.FB_SEED.reseed(); }catch(e){} const r=newRun(); if (document.body.classList.contains('mode-paid')) r.noHints=true; return r; }
   let s=freshRun(), active=true, prevPhase='play', dictErr='';
   const ui = { cheer:0, lo:0, hi:0, flash:0, side:0 };
 
@@ -1582,13 +1596,18 @@ if(!HEADLESS){
     ctx.fillStyle=C.muted; ctx.font='600 20px '+F; ctx.fillText(more ? (s.level===0 ? 'Next: a wider gap' : 'Next: no numbers, only hot and cold') : 'That is all three', RUN.w/2, Y.key+110);
     ctx.fillStyle=C.key; rr(RUN.w/2-120,Y.key+136,240,62,14); ctx.fill(); ctx.fillStyle='#fff'; ctx.font='32px '+PX; ctx.fillText(more ? 'NEXT WORD' : 'SEE RESULTS', RUN.w/2, Y.key+176); }
   function drawMsg(m, col){ ctx.font='600 20px '+F; const w=Math.min(RUN.w-24, ctx.measureText(m).width+32), x=(RUN.w-w)/2; ctx.fillStyle=col||'#6b2f3b'; rr(x,Y.msg+10,w,44,22); ctx.fill(); ctx.fillStyle='#fff'; ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.fillText(m, RUN.w/2, Y.msg+33, RUN.w-44); }
+  /* the ideas row sits where a message would: a message covers it for a moment */
+  let ideaKey='', ideaRow=[];
+  function ideasNow(){ const k=s.seed+'/'+s.level+s.lo.w+'/'+s.hi.w+s.noHints+s.beat; if (k!==ideaKey){ ideaKey=k; const L=ideas(s), w=(W-16)/3, x0=(RUN.w-(L.length*(w+8)-8))/2; ideaRow=L.map((t,i)=>({ t, x:x0+i*(w+8), y:Y.msg+22, w, h:58 })); } return ideaRow; }
+  function drawIdeas(){ const L=ideasNow(); if (!L.length) return; ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.fillStyle=C.muted; ctx.font='600 18px '+F; ctx.fillText('Stuck? Tap a word to try it', RUN.w/2, Y.msg+8);
+    for (const b of L){ const on=s.entry===b.t; ctx.fillStyle = on ? C.amber : '#30405f'; rr(b.x,b.y,b.w,b.h,12); ctx.fill(); ctx.strokeStyle=C.amber; ctx.lineWidth=2; ctx.stroke(); ctx.fillStyle = on ? C.ink : '#fff'; ctx.textAlign='center'; fitText(b.t.toUpperCase(), b.x+b.w/2, b.y+b.h/2+2, b.w-16, 32, '@px '+PX, 18); } }
   let lastT=0;
   function draw(){ ctx.setTransform(SS,0,0,SS,0,0); const t=performance.now(), dt=Math.min(100,t-lastT); lastT=t; if (ui.cheer>0) ui.cheer-=dt; if (ui.flash>0) ui.flash-=dt;
     drawTop(); ctx.fillStyle=C.bg; ctx.fillRect(0,RUN.top,RUN.w,RUN.h-RUN.top);
     if (!s.ready || !s.lo){ ctx.fillStyle='#fff'; ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.font='600 18px '+F; ctx.fillText(dictErr || 'Opening the dictionary…', RUN.w/2, 330, RUN.w-40); heroBot(RUN.w/2-40,220,80); return; }
     const k=reduce?1:Math.min(1,dt/160); ui.lo+=(warmth(s,s.lo.d)-ui.lo)*k; ui.hi+=(warmth(s,s.hi.d)-ui.hi)*k;
     drawAbc(); drawOld(); drawWall(s.lo, Y.lo, -1, ui.lo); drawWall(s.hi, Y.hi, 1, ui.hi); drawBox();
-    if (s.beat==='reveal') drawReveal(); else { if (s.msgT>0 && s.msg) drawMsg(s.msg); drawKeys(); } }
+    if (s.beat==='reveal') drawReveal(); else { if (s.msgT>0 && s.msg) drawMsg(s.msg); else drawIdeas(); drawKeys(); } }
 
   /* ======================= INPUT ======================= */
   function toGame(e){ const r=cv.getBoundingClientRect(); return { x:(e.clientX-r.left)/r.width*RUN.w, y:(e.clientY-r.top)/r.height*RUN.h }; }
@@ -1600,7 +1619,7 @@ if(!HEADLESS){
   const inside=(p,b,m)=>p.x>=b.x-m && p.x<=b.x+b.w+m && p.y>=b.y-m && p.y<=b.y+b.h+m;
   cv.style.touchAction='none';
   cv.addEventListener('pointerdown', e=>{ e.preventDefault(); if (inBeatNow()){ next(s); return; } if (!canAct()) return; const p=toGame(e);
-    if (inside(p,GO,6)){ guess(); return; } const K=KEYS.find(b=>inside(p,b,KG/2)); if (K) press(K.k); });
+    if (inside(p,GO,6)){ guess(); return; } const I=!(s.msgT>0 && s.msg) && ideasNow().find(b=>inside(p,b,3)); if (I){ if (useIdea(s,I.t).ok) blip(520,0.05); return; } const K=KEYS.find(b=>inside(p,b,KG/2)); if (K) press(K.k); });
   cv.addEventListener('contextmenu', e=>e.preventDefault());
   addEventListener('keydown',e=>{
     if(e.key==='Escape'){ if (rulesO.classList.contains('show')) closeRules(); return; }
@@ -1613,8 +1632,8 @@ if(!HEADLESS){
   });
 
   // ---- engine contract (Paid layer arms/observes a run) ----
-  function startRun(){ s=freshRun(); resetUi(); active=true; prevPhase='play'; rulesO.classList.remove('show'); overO.classList.remove('show'); paidO.classList.remove('show'); }
-  function idleForPaid(){ s=freshRun(); resetUi(); active=false; }
+  function startRun(){ s=freshRun(); s.noHints=true; resetUi(); active=true; prevPhase='play'; rulesO.classList.remove('show'); overO.classList.remove('show'); paidO.classList.remove('show'); }
+  function idleForPaid(){ s=freshRun(); s.noHints=true; resetUi(); active=false; }
   function resumeFree(){ s=freshRun(); resetUi(); active=true; prevPhase='play'; overO.classList.remove('show'); }
   window.BETWEENBOTEngine = { start:startRun, idle:idleForPaid, resumeFree:resumeFree, state:()=>s, shareResult, shareSecrets };
   function endRun(){ active=false; syncHUD();
