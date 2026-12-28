@@ -1498,7 +1498,7 @@ if(!HEADLESS){
   /* EVERY fresh run is dealt from today's seed (the seed layer is in <head>) */
   function freshRun(){ try{ if(window.FB_SEED) window.FB_SEED.reseed(); }catch(e){} const r=newRun(); if (document.body.classList.contains('mode-paid')) r.noHints=true; return r; }
   let s=freshRun(), active=true, prevPhase='play', dictErr='';
-  const ui = { cheer:0, lo:0, hi:0, flash:0, side:0 };
+  const ui = { cheer:0, lo:0, hi:0, flash:0, side:0, hop:-1e9 };
 
   fetch('words.txt?v=1').then(r=>{ if(!r.ok) throw new Error('HTTP '+r.status); return r.text(); })
     .then(t=>{ loadWords(t); }).catch(e=>{ dictErr='The word list did not load ('+e.message+'). Reload to try again'; });
@@ -1623,7 +1623,8 @@ if(!HEADLESS){
   let ideaKey='', ideaRow=[];
   function ideasNow(){ const k=s.seed+'/'+s.level+s.lo.w+'/'+s.hi.w+s.noHints+s.beat; if (k!==ideaKey){ ideaKey=k; const L=ideas(s), w=(W-16)/3, x0=(RUN.w-(L.length*(w+8)-8))/2; ideaRow=L.map((t,i)=>({ t, x:x0+i*(w+8), y:Y.msg+22, w, h:58 })); } return ideaRow; }
   function drawIdeas(){ const L=ideasNow(); if (!L.length) return; ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.fillStyle=C.muted; ctx.font='600 18px '+F; ctx.fillText('Stuck? Tap a word to try it', RUN.w/2, Y.msg+8);
-    for (const b of L){ const on=s.entry===b.t; ctx.fillStyle = on ? C.amber : '#30405f'; rr(b.x,b.y,b.w,b.h,12); ctx.fill(); ctx.strokeStyle=C.amber; ctx.lineWidth=2; ctx.stroke(); ctx.fillStyle = on ? C.ink : '#fff'; ctx.textAlign='center'; fitText(b.t.toUpperCase(), b.x+b.w/2, b.y+b.h/2+2, b.w-16, 32, '@px '+PX, 18); } }
+    const hop=performance.now()-ui.hop;
+    for (const [i,q] of L.entries()){ const h=hop-i*110, up=h>0 && h<380, b=up && !reduce ? { t:q.t, x:q.x, y:q.y-9*Math.sin(h/380*Math.PI), w:q.w, h:q.h } : q, on=s.entry===b.t; ctx.fillStyle = on ? C.amber : up ? '#4b6191' : '#30405f'; rr(b.x,b.y,b.w,b.h,12); ctx.fill(); ctx.strokeStyle=C.amber; ctx.lineWidth=2; ctx.stroke(); ctx.fillStyle = on ? C.ink : '#fff'; ctx.textAlign='center'; fitText(b.t.toUpperCase(), b.x+b.w/2, b.y+b.h/2+2, b.w-16, 32, '@px '+PX, 18); } }
   let lastT=0;
   function draw(){ ctx.setTransform(SS,0,0,SS,0,0); const t=performance.now(), dt=Math.min(100,t-lastT); lastT=t; if (ui.cheer>0) ui.cheer-=dt; if (ui.flash>0) ui.flash-=dt;
     drawTop(); ctx.fillStyle=C.bg; ctx.fillRect(0,RUN.top,RUN.w,RUN.h-RUN.top);
@@ -1642,7 +1643,8 @@ if(!HEADLESS){
   const inside=(p,b,m)=>p.x>=b.x-m && p.x<=b.x+b.w+m && p.y>=b.y-m && p.y<=b.y+b.h+m;
   cv.style.touchAction='none';
   cv.addEventListener('pointerdown', e=>{ e.preventDefault(); if (inBeatNow()){ next(s); return; } if (!canAct()) return; const p=toGame(e);
-    if (inside(p,GO,6)){ guess(); return; } const I=!(s.msgT>0 && s.msg) && ideasNow().find(b=>inside(p,b,3)); if (I){ if (useIdea(s,I.t).ok) blip(520,0.05); return; } const K=KEYS.find(b=>inside(p,b,KG/2)); if (K) press(K.k); });
+    if (inside(p,GO,6)){ guess(); return; } const I=!(s.msgT>0 && s.msg) && ideasNow().find(b=>inside(p,b,3)); if (I){ if (useIdea(s,I.t).ok) blip(520,0.05); return; } const K=KEYS.find(b=>inside(p,b,KG/2)); if (K){ press(K.k); return; }
+    ui.hop=performance.now(); blip(420,0.04); });   /* a tap anywhere else (28 Dec 2026: it did nothing): the words you could try hop, one after another */
   cv.addEventListener('contextmenu', e=>e.preventDefault());
   addEventListener('keydown',e=>{
     if(e.key==='Escape'){ if (rulesO.classList.contains('show')) closeRules(); return; }
