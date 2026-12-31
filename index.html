@@ -1302,7 +1302,7 @@ body:not(.mode-paid) .app .facts{ display:block !important; }
         <li><b>Three new words every day</b>: EASY, MEDIUM, HARD. On HARD there is no number, only <b>hot and cold</b>.</li>
         <li>Ten guesses on EASY and MEDIUM, <b>eight</b> on HARD. A first guess is worth <b>1,000</b>, the next 900, and so on. Miss one and the day still goes on.</li>
         <li>A word that is not real, or does not fit, costs you nothing.</li>
-        <li>In free play, stuck on EASY or MEDIUM? <b>Tap one of the words</b> under the gap to try it. It is never the answer. When those run out, <b>SHOW A LETTER</b> finds the next letter for 100 points.</li>
+        <li>In free play, stuck on EASY or MEDIUM? <b>Tap one of the words</b> under the gap to try it. Near the end of EASY, one of them is my word. When they run out, <b>SHOW A LETTER</b> finds the next letter for 100 points.</li>
       </ul>
       <p class="safe">Free play never touches a wallet, never asks for a seed phrase, and never moves a Bot.</p>
       <div class="lnks">
@@ -1413,7 +1413,7 @@ function newRun(dayKey, today){
 }
 /* the two walls: { w, at, d, own } — own = the player's guess, d = dictionary words from the secret */
 function wallOf(s, w, own){ const at=placeOf(w); return { w, at, d:Math.abs(at-placeOf(s.words[s.level].w)), own }; }
-function prepareWord(s){ const q=s.words[s.level]; s.peeks=0; s.guesses=[]; s.shown=0; s.entry=''; s.stale=false; s.lo=wallOf(s, q.lo, false); s.hi=wallOf(s, q.hi, false); s.ready=true; }
+function prepareWord(s){ const q=s.words[s.level]; s.peeks=0; s.rowSeen=false; s.guesses=[]; s.shown=0; s.entry=''; s.stale=false; s.lo=wallOf(s, q.lo, false); s.hi=wallOf(s, q.hi, false); s.ready=true; }
 function say(s, m, ms){ s.msg=m; s.msgT=ms||2200; }
 const inWord = s => s.phase==='play' && s.ready && s.beat==='';
 const triesOf = s => TRIES[s.level];
@@ -1435,11 +1435,24 @@ function ideas(s){
   if (!inWord(s) || s.noHints || s.level>1) return [];
   if (!IDEAS || ideasFor!==DICT.list){ ideasFor=DICT.list; IDEAS=[...new Set(BANK.days.join(' ').split(/[ |]+/))].filter(isWord).map(w => ({ w, at:placeOf(w) })).sort((a,b) => a.at-b.at); }
   const a=answerOf(s), fit=IDEAS.filter(x => x.at>s.lo.at && x.at<s.hi.at && x.w!==a), out=[];
+  if (s.level===0 && fit.length<=LAST && (fit.length || s.rowSeen)) return oneOfThree(s, a, fit);
   for (const q of [0.5, 0.2, 0.8]){ const at=s.lo.at+(s.hi.at-s.lo.at)*q; let best=null; for (const x of fit) if (!out.includes(x) && (!best || Math.abs(x.at-at)<Math.abs(best.at-at))) best=x; if (best) out.push(best); }
   return out.sort((x,y) => x.at-y.at).map(x => x.w);
 }
+/* ONE OF THREE (31 Dec 2026): 2 of the 7 players since 29 Dec stayed 30 seconds and none found a word: the first win was some eleven taps away and needed spelling.
+   On EASY, in free play, once LAST or fewer common words still fit, the three on offer hold the secret: a newcomer's first word ends with a find. Picking the right one
+   from the row costs 100 points, like a letter. Where it stands in the row changes, so it is never "always the middle one". Not on MEDIUM or HARD, never in a paid run. */
+const LAST = 12;
+function oneOfThree(s, a, fit){
+  let h=s.guesses.length; for (const c of a) h=(h*31+c.charCodeAt(0))>>>0;
+  const lo=fit.filter(x => x.w<a).map(x => x.w), hi=fit.filter(x => x.w>a).map(x => x.w), n=Math.min(2, fit.length);
+  const before=Math.max(n-hi.length, Math.min(lo.length, n, h%3)), after=n-before;
+  return [...(before ? lo.slice(-before) : []), a, ...hi.slice(0, after)];
+}
+/* both others tried: the last one stands alone and says so (s.rowSeen); a gap that empties without a row still goes to the letters */
+const lastRow = s => ideas(s).includes(answerOf(s));
 /* tapping an idea tries it at once (29 Dec 2026: the line says "tap a word to try it", and it only filled the box) */
-function useIdea(s, w){ if (!ideas(s).includes(w)) return { ok:false }; s.entry=w; s.stale=false; s.msgT=0; return { ok:true }; }
+function useIdea(s, w){ if (!ideas(s).includes(w)) return { ok:false }; if (w===answerOf(s)) s.peeks=(s.peeks||0)+1; s.entry=w; s.stale=false; s.msgT=0; return { ok:true }; }
 /* A LETTER (29 Dec 2026): the ideas ran out after about five guesses on EVERY day, with some 180 dictionary words still in the gap and nothing left to press:
    that is where people left. From there, free play on EASY and MEDIUM, one tap shows the next letter of the secret and how long it is; each letter takes 100 points
    (never below 100), the last letter is always the player's own. Never on HARD, never in a paid run. */
@@ -1458,7 +1471,7 @@ function judge(s, w){
 function submitWord(s, w){
   if (!inWord(s)) return { ok:false, err:'' };
   w=String(w||'').toLowerCase(); const j=judge(s, w); if (!j.ok){ say(s, j.err, 4000); s.shakeT=300; s.stale=!!w; return j;   /* the refused word stays to be read; the next letter starts a new one */ }
-  s.entry=''; s.stale=false; s.msgT=0; const x=wallOf(s, w, true), a=answerOf(s);
+  s.entry=''; s.stale=false; s.msgT=0; if (lastRow(s)) s.rowSeen=true; const x=wallOf(s, w, true), a=answerOf(s);
   if (w===a){ s.guesses.push({ w, d:0, dir:0 }); const p=Math.max(PTS_STEP, scoreFor(s.guesses.length)-PTS_STEP*(s.peeks||0)); s.score+=p; endWord(s, true, '', p); return { ok:true, solved:true, pts:p }; }
   const dir = a<w ? -1 : 1;                /* -1: the secret is EARLIER than this guess */
   s.guesses.push({ w, d:x.d, dir }); if (dir<0) s.hi=x; else s.lo=x; s.entry=a.slice(0, s.shown);
@@ -1511,7 +1524,7 @@ if(HEADLESS){
     wordsFile = cands.find(p=>p && fs.existsSync(p)) || null;
     if (wordsFile) loadWords(fs.readFileSync(wordsFile,'utf8'));
   } catch (e) {}
-  module.exports = { ideas, useIdea, canPeek, peek, CFG, RUN, TRIES, RUN_MS, REVEAL_MS, LEVELS, EPOCH, PRACTICE_BACK, BANK, DICT, wordsFile, dayWords, scoreFor, loadWords, placeOf, isWord,
+  module.exports = { LAST, lastRow, ideas, useIdea, canPeek, peek, CFG, RUN, TRIES, RUN_MS, REVEAL_MS, LEVELS, EPOCH, PRACTICE_BACK, BANK, DICT, wordsFile, dayWords, scoreFor, loadWords, placeOf, isWord,
     newRun, stepGame, type, back, fits, judge, submitWord, submit, next, answerOf, warmth, dayIndex, practiceDay, shareResult, shareSecrets };
 }
 
@@ -1619,8 +1632,9 @@ if(!HEADLESS){
     ctx.fillStyle=heatCol(f); ctx.fillRect(X0,y,Math.max(8,W*shown),WH); ctx.restore();
     ctx.strokeStyle = ui.flash>0 && ui.side===side ? '#fff' : C.rim; ctx.lineWidth = ui.flash>0 && ui.side===side ? 4 : 2; rr(X0,y,W,WH,12); ctx.stroke();
     ctx.textBaseline='middle'; ctx.textAlign='left'; ctx.fillStyle='#fff'; fitText(w.w.toUpperCase(), X0+18, y+WH/2+2, W-236, 40, '@px '+PX, 18);
+    ctx.save(); ctx.shadowColor='rgba(10,14,24,.9)'; ctx.shadowBlur=6; ctx.shadowOffsetY=2;   /* the words cross the end of the bar: read on both */
     ctx.textAlign='right'; ctx.font='34px '+PX; ctx.fillText(farText(w.d), X0+W-16, y+27);
-    ctx.font='600 18px '+F; ctx.fillText((LEVELS[s.level].num ? (w.d===1?'word':'words')+' away, ' : '')+(side<0 ? 'go later ▼' : 'go earlier ▲'), X0+W-16, y+56); }
+    ctx.font='600 18px '+F; ctx.fillText((LEVELS[s.level].num ? (w.d===1?'word':'words')+' away, ' : '')+(side<0 ? 'go later ▼' : 'go earlier ▲'), X0+W-16, y+56); ctx.restore(); }
   /* the guesses that are no longer walls: up to two each side, nearest the wall first */
   function drawOld(){ const cur=[s.lo.w, s.hi.w]; const old=d=>s.guesses.filter(g=>g.dir===d && !cur.includes(g.w)).sort((a,b)=>a.d-b.d).slice(0,2);
     const chip=(g,y)=>{ ctx.fillStyle='#252d40'; rr(X0+16,y,W-32,28,8); ctx.fill(); ctx.textBaseline='middle'; ctx.textAlign='left'; ctx.fillStyle=C.muted; ctx.font='600 18px '+F; ctx.fillText(g.w.toUpperCase(), X0+30, y+15); ctx.textAlign='right'; ctx.fillText(farText(g.d), X0+W-30, y+15); };
@@ -1644,7 +1658,13 @@ if(!HEADLESS){
   function drawKeys(){ const can=fitsNow(); ctx.textAlign='center'; ctx.textBaseline='middle';
     for (const K of KEYS){ const del=K.k==='<', on = del ? !!s.entry : can[K.k]; ctx.fillStyle = on ? C.key : C.keyOut; rr(K.x,K.y,K.w,K.h,8); ctx.fill(); ctx.fillStyle = on ? '#fff' : C.keyOutText;
       if (del){ ctx.font='700 22px '+F; ctx.fillText('⌫', K.x+K.w/2, K.y+K.h/2+1); } else { ctx.font='36px '+PX; ctx.fillText(K.k.toUpperCase(), K.x+K.w/2, K.y+K.h/2+2); } } }
-  function drawReveal(){ const r=s.results[s.results.length-1], more=s.complete && s.level<LEVELS.length-1; ctx.textAlign='center'; ctx.textBaseline='alphabetic';
+  /* THE WORD IS BACK, and Bot 2969 is glad (31 Dec 2026): the screen after a word was a line of numbers in an empty board. One short joke a word, never the same twice in a day */
+  const GLAD=[['My word! You found my word!','I looked in the fridge twice.'],['The Small Boss bet on you.','I owe her a whole biscuit.'],['Both antennas are dancing!','They do not ask me first.'],['That goes back in my pocket.','The one with no hole in it.']];
+  const SAD=[['Glitch had it all along.','He was sitting on it.'],['I had it a minute ago...','It was under my left foot.'],['The Small Boss says next time.','She is usually right.']];
+  function drawGlad(r){ const L=r.ok ? GLAD : SAD, [a,b]=L[(s.day+r.level)%L.length], y=Y.msg-38, hop=r.ok && !reduce ? -Math.abs(Math.sin(performance.now()/170))*10 : 0;
+    heroBot(X0+14, y+hop, 116); const x=X0+146, w=W-146; ctx.fillStyle=C.wall; rr(x,y+10,w,88,14); ctx.fill(); ctx.beginPath(); ctx.moveTo(x+2,y+44); ctx.lineTo(x-14,y+56); ctx.lineTo(x+2,y+68); ctx.closePath(); ctx.fill();
+    ctx.textAlign='left'; ctx.textBaseline='middle'; ctx.fillStyle='#fff'; fitText(a, x+18, y+39, w-36, 24, '700 @px '+F, 16); ctx.fillStyle=C.muted; fitText(b, x+18, y+71, w-36, 21, '600 @px '+F, 15); }
+  function drawReveal(){ const r=s.results[s.results.length-1], more=s.complete && s.level<LEVELS.length-1; drawGlad(r); ctx.textAlign='center'; ctx.textBaseline='alphabetic';
     ctx.fillStyle = r.ok ? C.amber : C.bad; ctx.font='46px '+PX; ctx.fillText(r.ok ? (r.guesses===1 ? 'FIRST GUESS!' : 'FOUND IN '+r.guesses+' GUESSES') : r.why==='time' ? 'OUT OF TIME' : 'THAT ONE GOT AWAY', RUN.w/2, Y.key+46);
     ctx.fillStyle='#fff'; ctx.font='600 22px '+F; ctx.fillText(r.ok ? '+'+commas(r.pts)+' points' : 'The word was '+r.w.toUpperCase(), RUN.w/2, Y.key+80);
     ctx.fillStyle=C.muted; ctx.font='600 20px '+F; ctx.fillText(more ? (s.level===0 ? 'Next: a wider gap' : 'Next: no numbers, only hot and cold') : 'That is all three', RUN.w/2, Y.key+110);
@@ -1652,13 +1672,13 @@ if(!HEADLESS){
   function drawMsg(m, col){ ctx.font='600 20px '+F; const w=Math.min(RUN.w-24, ctx.measureText(m).width+32), x=(RUN.w-w)/2; ctx.fillStyle=col||'#6b2f3b'; rr(x,Y.msg+10,w,44,22); ctx.fill(); ctx.fillStyle='#fff'; ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.fillText(m, RUN.w/2, Y.msg+33, RUN.w-44); }
   /* the ideas row sits where a message would: a message covers it for a moment */
   let ideaKey='', ideaRow=[];
-  function ideasNow(){ const k=s.seed+'/'+s.level+s.lo.w+'/'+s.hi.w+s.noHints+s.beat; if (k!==ideaKey){ ideaKey=k; const L=ideas(s), w=(W-16)/3, x0=(RUN.w-(L.length*(w+8)-8))/2; ideaRow=L.map((t,i)=>({ t, x:x0+i*(w+8), y:Y.msg+22, w, h:58 })); } return ideaRow; }
+  function ideasNow(){ const k=s.seed+'/'+s.level+s.lo.w+'/'+s.hi.w+s.noHints+s.beat; if (k!==ideaKey){ ideaKey=k; const L=ideas(s), w=(W-16)/3, x0=(RUN.w-(L.length*(w+8)-8))/2; ideaRow=L.map((t,i)=>({ t, x:x0+i*(w+8), y:Y.msg+22, w, h:58 })); ideaRow.last=lastRow(s); } return ideaRow; }
   const PEEK={ x:RUN.w/2-190, y:Y.msg+22, w:380, h:58 };
   function drawPeek(){ if (!canPeek(s)) return; const a=answerOf(s), all=s.shown>=a.length-1; ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.fillStyle=C.muted; ctx.font='600 18px '+F;
     ctx.fillText(all ? 'Only the last letter is missing!' : s.shown ? 'Tap for one more letter' : 'Stuck? Tap and I will find you a letter', RUN.w/2, Y.msg+8);
     ctx.fillStyle='#30405f'; rr(PEEK.x,PEEK.y,PEEK.w,PEEK.h,12); ctx.fill(); ctx.strokeStyle=C.amber; ctx.lineWidth=2; ctx.stroke(); ctx.fillStyle='#fff';
     fitText(s.shown ? [...a].map((c,i) => i<s.shown ? c.toUpperCase() : '_').join(' ') : 'SHOW A LETTER', RUN.w/2, PEEK.y+31, PEEK.w-24, 34, '@px '+PX, 18); }
-  function drawIdeas(){ const L=ideasNow(); if (!L.length){ drawPeek(); return; } ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.fillStyle=C.muted; ctx.font='600 18px '+F; ctx.fillText(s.guesses.length ? 'Stuck? Tap a word to try it' : 'Tap a word to try it, or type your own', RUN.w/2, Y.msg+8);
+  function drawIdeas(){ const L=ideasNow(); if (!L.length){ drawPeek(); return; } ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.fillStyle=C.muted; ctx.font='600 18px '+F; ctx.fillText(L.last ? ['Then it MUST be this one!', 'My word is one of these two!', 'My word is one of these three!'][L.length-1] : s.guesses.length ? 'Tap the next word to try' : 'Tap a word to try it, or type your own', RUN.w/2, Y.msg+8);
     const hop=performance.now()-ui.hop;
     for (const [i,q] of L.entries()){ const h=hop-i*110, up=h>0 && h<380, b=up && !reduce ? { t:q.t, x:q.x, y:q.y-9*Math.sin(h/380*Math.PI), w:q.w, h:q.h } : q, on=s.entry===b.t; ctx.fillStyle = on ? C.amber : up ? '#4b6191' : '#30405f'; rr(b.x,b.y,b.w,b.h,12); ctx.fill(); ctx.strokeStyle=C.amber; ctx.lineWidth=2; ctx.stroke(); ctx.fillStyle = on ? C.ink : '#fff'; ctx.textAlign='center'; fitText(b.t.toUpperCase(), b.x+b.w/2, b.y+b.h/2+2, b.w-16, 32, '@px '+PX, 18); } }
   let lastT=0;
@@ -3573,7 +3593,7 @@ var FB_FAMILY_CODEC = (function(){
   }catch(e){ /* stickiness must never break a game */ }
 })();
 </script>
-<script id="fb-coach" data-fb-goal="Find the word hiding between two others" data-fb-touch="Tap the letters, then GUESS" data-fb-keys="Type a word, then Enter">
+<script id="fb-coach" data-fb-goal="Find the word hiding between two others" data-fb-touch="Tap a word to try it, or spell one" data-fb-keys="Click a word to try it, or type one">
 /* FinnBots COACH LAYER — the first 30 seconds (brief 1, 2026-10-27).
    Founder: "First 30 seconds of each of the six: starts instantly, the goal is obvious without reading, the first
    death/win feels good." Before this, a first-time player landed on a 115-193 word How to play card and had to read
