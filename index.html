@@ -1438,13 +1438,14 @@ function ideas(s){
   if (!inWord(s) || s.noHints || s.level>1) return [];
   if (!IDEAS || ideasFor!==DICT.list){ ideasFor=DICT.list; IDEAS=[...new Set(BANK.days.join(' ').split(/[ |]+/))].filter(isWord).map(w => ({ w, at:placeOf(w) })).sort((a,b) => a.at-b.at); }
   const a=answerOf(s), fit=IDEAS.filter(x => x.at>s.lo.at && x.at<s.hi.at && x.w!==a), out=[];
-  if (s.level===0 && fit.length<=LAST && (fit.length || s.rowSeen)) return oneOfThree(s, a, fit);
+  if (fit.length<=LAST && (fit.length || s.rowSeen)) return oneOfThree(s, a, fit);
   for (const q of [0.5, 0.2, 0.8]){ const at=s.lo.at+(s.hi.at-s.lo.at)*q; let best=null; for (const x of fit) if (!out.includes(x) && (!best || Math.abs(x.at-at)<Math.abs(best.at-at))) best=x; if (best) out.push(best); }
   return out.sort((x,y) => x.at-y.at).map(x => x.w);
 }
 /* ONE OF THREE (31 Dec 2026): 2 of the 7 players since 29 Dec stayed 30 seconds and none found a word: the first win was some eleven taps away and needed spelling.
    On EASY, in free play, once LAST or fewer common words still fit, the three on offer hold the secret: a newcomer's first word ends with a find. Picking the right one
-   from the row costs 100 points, like a letter. Where it stands in the row changes, so it is never "always the middle one". Not on MEDIUM or HARD, never in a paid run. */
+   from the row costs 100 points, like a letter. Where it stands in the row changes, so it is never "always the middle one". Never on HARD, never in a paid run.
+   MEDIUM too since 2 Jan 2027: of the 4 players after 31 Dec three now stayed 30 seconds, but one stayed two minutes: word 2 still ended in spelling. */
 const LAST = 12;
 function oneOfThree(s, a, fit){
   let h=s.guesses.length; for (const c of a) h=(h*31+c.charCodeAt(0))>>>0;
@@ -1644,7 +1645,7 @@ if(!HEADLESS){
     old(1).forEach((g,i)=>chip(g, Y.lo-34-i*32)); old(-1).forEach((g,i)=>chip(g, Y.hi+WH+8+i*32)); }
   /* BOT 2969 LOST THE WORD, and says so: how near the last guess was in his own words, then which way to go */
   const FEEL=[[['Brr! My bolts froze.','Miles off. I sat down.','Nope. Glitch is giggling.'],0.3],[['Hm, a bit warmer.','One antenna twitched!','My left foot likes it.'],0.6],[['Ooh! Both antennas!','Toasty! Keep going.','I can smell the ink!'],0.85],[['SO close! I am steaming!','My heart light is on!','It is right THERE!'],2]];
-  function botSays(){ const g=s.guesses[s.guesses.length-1]; if (!g) return ['I lost a word!','It is between these two']; const f=warmth(s,g.d), L=FEEL.find(x => f<x[1])[0];
+  function botSays(){ const g=s.guesses[s.guesses.length-1]; if (!g) return ['I lost a word!','Between these, in A to Z order']; const f=warmth(s,g.d), L=FEEL.find(x => f<x[1])[0];
     return [L[s.guesses.length%L.length], g.dir>0 ? 'It is after '+g.w.toUpperCase() : 'It is before '+g.w.toUpperCase()]; }
   function drawBox(){ const shake = s.shakeT>0 && !reduce ? Math.sin(s.shakeT/18)*5 : 0, r=s.beat==='reveal' ? s.results[s.results.length-1] : null, hop=ui.cheer>0 && !reduce ? -Math.abs(Math.sin(ui.cheer/90))*8 : 0;
     ctx.save(); ctx.translate(shake,0); ctx.fillStyle = r ? (r.ok ? '#24543b' : '#54303a') : '#0f1420'; rr(X0,Y.box,W,BH,14); ctx.fill(); ctx.strokeStyle = r ? (r.ok ? C.good : C.bad) : C.amber; ctx.lineWidth=3; rr(X0,Y.box,W,BH,14); ctx.stroke();
